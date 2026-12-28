@@ -34,7 +34,9 @@ tr:nth-child(even){background:#f5f7fa}
 footer{text-align:center;color:#64748b;padding:20px}
 dialog{border:0;border-radius:15px;max-width:95vw}
 dialog img{max-width:100%;max-height:70vh}
-select{font:inherit;padding:12px;border:1px solid #ccd5df;border-radius:8px;width:100%} .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px} nav{display:flex;gap:8px;flex-wrap:wrap} button:disabled{opacity:.5} .panel h2{margin-top:0} </style>
+select{font:inherit;padding:12px;border:1px solid #ccd5df;border-radius:8px;width:100%} .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px} nav{display:flex;gap:8px;flex-wrap:wrap} button:disabled{opacity:.5} .panel h2{margin-top:0} 
+.cal-scroll{overflow:auto;max-height:65vh}.cal-grid{border-collapse:separate;border-spacing:2px;width:max-content;min-width:100%}.cal-grid th,.cal-grid td{padding:4px;text-align:center;min-width:38px}.cal-grid th:first-child,.cal-grid td:first-child{position:sticky;left:0;z-index:1;text-align:left;min-width:190px;background:#edf2f7;color:#123452}.cal-grid button{padding:8px 4px;width:100%;min-width:34px;margin:0;color:#123452;background:#e5e7eb}.cal-grid .dia{background:#dbeafe;color:#1e40af}.cal-grid .noche{background:#ddd6fe;color:#5b21b6}.cal-grid .otro{background:#fef3c7}.cal-grid .conflicto{background:#fecaca;color:#991b1b}.cal-grid .hoy{outline:2px solid #15803d}.cal-grid th{position:sticky;top:0;z-index:2}.cal-grid th:first-child{z-index:3}.cal-leyenda{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.cal-leyenda span{padding:5px 9px;border-radius:6px}
+</style>
 </head>
 <body>
 
@@ -60,7 +62,7 @@ select{font:inherit;padding:12px;border:1px solid #ccd5df;border-radius:8px;widt
 
 <section id="admin" hidden>
 
-<nav class="panel"><button id="cerrar" class="rojo">Cerrar sesión</button><button id="navAsis">Asistencias</button><button id="navPersonal">Trabajadores</button><button id="navTurnos">Turnos</button></nav>
+<nav class="panel"><button id="cerrar" class="rojo">Cerrar sesión</button><button id="navAsis">Asistencias</button><button id="navPersonal">Trabajadores</button><button id="navTurnos">Turnos</button><button id="navCal">Calendario</button></nav>
 <section id="vistaAsis"><div class="panel">
 <h2>Control de asistencias</h2>
 
@@ -104,6 +106,7 @@ select{font:inherit;padding:12px;border:1px solid #ccd5df;border-radius:8px;widt
 
 </section>
 <section id="vistaPersonal" class="panel" hidden><h2>Gestión de trabajadores</h2><form id="formPersonal"><div class="campos"><div><label>Código</label><input id="codigoNuevo" required maxlength="30"></div><div><label>Nombres</label><input id="nombreNuevo" required maxlength="150"></div></div><button>Guardar trabajador</button><button type="button" id="cancelarEdicion">Cancelar edición</button></form><div class="tabla"><table><thead><tr><th>Código</th><th>Nombres</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="listaPersonal"></tbody></table></div></section>
+<section id="vistaCal" class="panel" hidden><h2>Calendario mensual de turnos</h2><div class="campos"><div><label for="mesCal">Mes</label><input type="month" id="mesCal"></div><div><label>Consultar programación</label><button id="recargarCal" type="button">Actualizar calendario</button></div></div><div class="cal-leyenda"><span style="background:#dbeafe">M · 07:00–19:00</span><span style="background:#ddd6fe">N · 19:00–07:00 (+1 día)</span><span style="background:#e5e7eb">— · Sin asignación</span><span style="background:#fef3c7">O · Otro turno</span><span style="background:#fecaca">! · Conflicto</span></div><p>Selecciona una celda sin asignación para preparar un turno de un día. Los días sin turno no implican descanso autorizado.</p><p id="estadoCal" role="status"></p><div class="cal-scroll"><table class="cal-grid" id="tablaCal"></table></div></section>
 <section id="vistaTurnos" class="panel" hidden><h2>Asignación de turnos</h2><form id="formTurno"><div class="campos"><div><label>Trabajador</label><select id="personaTurno" required></select></div><div><label>Turno</label><select id="tipoTurno" required></select></div><div><label>Desde</label><input type="date" id="inicioTurno" required></div><div><label>Hasta (opcional)</label><input type="date" id="finTurno"></div></div><button>Asignar turno</button></form><div class="tabla"><table><thead><tr><th>Trabajador</th><th>Turno</th><th>Inicio</th><th>Fin</th></tr></thead><tbody id="listaTurnos"></tbody></table></div></section>
 </section>
 <dialog id="pinDialog"><form id="formPin"><h2>Cambiar PIN</h2><label>Nuevo PIN de cuatro dígitos</label><input id="nuevoPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"><button>Guardar PIN</button><button type="button" id="cancelarPin">Cancelar</button></form></dialog>
@@ -324,7 +327,7 @@ $("hasta").onchange = cargar;
 $("cerrar").onclick = async ()=>{
 ++version;
 $("admin").hidden = true;
-$("pinDialog").close(); $("nuevoPin").value=""; $("listaPersonal").replaceChildren(); $("listaTurnos").replaceChildren(); $("personaTurno").replaceChildren(); cancelarEdicion();
+$("pinDialog").close(); $("nuevoPin").value=""; $("tablaCal").replaceChildren(); $("estadoCal").textContent=""; $("listaPersonal").replaceChildren(); $("listaTurnos").replaceChildren(); $("personaTurno").replaceChildren(); cancelarEdicion();
 $("visor").close();
 $("imagen").removeAttribute("src");
 datos = [];
@@ -398,9 +401,35 @@ $("formPin").onsubmit=e=>{e.preventDefault();ejecutar(async()=>{const pin=$("nue
 function opcion(sel,id,n){const o=document.createElement("option");o.value=id;o.textContent=n;sel.append(o);}
 async function mostrarTurnos(){const [p,t,a]=await Promise.all([personal(),db.from("turnos").select("id,nombre,activo"),db.from("asignaciones_turnos").select("id,trabajador_id,turno_id,fecha_inicio,fecha_fin").order("fecha_inicio",{ascending:false})]);if(t.error||a.error)throw t.error||a.error;if($("admin").hidden)return;$("personaTurno").replaceChildren();$("tipoTurno").replaceChildren();for(const x of p.filter(x=>x.activo))opcion($("personaTurno"),x.id,x.nombres);for(const x of t.data.filter(x=>x.activo))opcion($("tipoTurno"),x.id,x.nombre);const m=new Map(p.map(x=>[x.id,x.nombres])),n=new Map(t.data.map(x=>[x.id,x.nombre]));$("listaTurnos").replaceChildren();for(const x of a.data.filter(x=>m.has(x.trabajador_id)))fila($("listaTurnos"),[m.get(x.trabajador_id),n.get(x.turno_id)||"",x.fecha_inicio,x.fecha_fin||"Sin fin"]);}
 $("formTurno").onsubmit=e=>{e.preventDefault();ejecutar(async()=>{const trabajador_id=$("personaTurno").value,turno_id=$("tipoTurno").value,fecha_inicio=$("inicioTurno").value,fecha_fin=$("finTurno").value||null;if(!trabajador_id||!turno_id||!fecha_inicio||(fecha_fin&&fecha_fin<fecha_inicio))throw new Error("Fechas o turno inválidos");const r=await db.from("asignaciones_turnos").select("fecha_inicio,fecha_fin").eq("trabajador_id",trabajador_id);if(r.error)throw r.error;if(r.data.some(x=>(!fecha_fin||x.fecha_inicio<=fecha_fin)&&(!x.fecha_fin||x.fecha_fin>=fecha_inicio)))throw new Error("Existe un turno superpuesto. No se modificó la programación.");const w=await db.from("asignaciones_turnos").insert({trabajador_id,turno_id,fecha_inicio,fecha_fin});if(w.error)throw w.error;await mostrarTurnos();mensaje("Turno asignado.");});};
-function vista(id){for(const x of ["vistaAsis","vistaPersonal","vistaTurnos"])$(x).hidden=x!==id;}
+function vista(id){for(const x of ["vistaAsis","vistaPersonal","vistaTurnos","vistaCal"])$(x).hidden=x!==id;}
 $("navAsis").onclick=()=>{vista("vistaAsis");cargar();};$("navPersonal").onclick=()=>{vista("vistaPersonal");ejecutar(mostrarPersonal);};$("navTurnos").onclick=()=>{vista("vistaTurnos");ejecutar(mostrarTurnos);};
 
+let calVersion=0;
+$("mesCal").value=$("fecha").value.slice(0,7);
+async function mostrarCalendario(){
+ const token=++calVersion, mes=$("mesCal").value;
+ if(!/^\d{4}-\d{2}$/.test(mes))throw new Error("Selecciona un mes válido");
+ const [y,m]=mes.split("-").map(Number), dias=new Date(Date.UTC(y,m,0)).getUTCDate(), inicio=mes+"-01", fin=mes+"-"+dias;
+ const tabla=$("tablaCal");tabla.replaceChildren();$("estadoCal").textContent="Consultando...";
+ const [p,t,a]=await Promise.all([personal(),db.from("turnos").select("id,nombre,hora_entrada,hora_salida,activo"),db.from("asignaciones_turnos").select("trabajador_id,turno_id,fecha_inicio,fecha_fin").lte("fecha_inicio",fin).or("fecha_fin.is.null,fecha_fin.gte."+inicio).limit(1000)]);
+ if(token!==calVersion||$("admin").hidden||$("vistaCal").hidden)return;
+ if(t.error||a.error){$("estadoCal").textContent="No se pudo cargar el calendario";throw t.error||a.error;}
+ if(a.data.length>=1000){$("estadoCal").textContent="Demasiadas asignaciones; consulta incompleta.";return;}
+ const personas=p.filter(x=>x.activo&&!/^TEST\d+$/i.test(x.codigo)), mapa=new Map(t.data.map(x=>[x.id,x]));
+ const head=tabla.createTHead().insertRow();
+ function th(v){const c=document.createElement("th");c.textContent=v;head.append(c);return c;}
+ th("Trabajador");for(let d=1;d<=dias;d++){const c=th(d+" "+new Date(Date.UTC(y,m-1,d)).toLocaleDateString("es-PE",{weekday:"short",timeZone:"UTC"}));}
+ const body=tabla.createTBody();let total=0;
+ for(const persona of personas){const tr=body.insertRow();tr.insertCell().textContent=persona.nombres;for(let d=1;d<=dias;d++){
+ const fecha=mes+"-"+String(d).padStart(2,"0"), asign=a.data.filter(x=>x.trabajador_id===persona.id&&x.fecha_inicio<=fecha&&(!x.fecha_fin||x.fecha_fin>=fecha));
+ const turno=asign.length===1?mapa.get(asign[0].turno_id):null, b=document.createElement("button");b.type="button";
+ let texto="—",clase="",detalle="Sin asignación";
+ if(asign.length>1){texto="!";clase="conflicto";detalle="Asignaciones superpuestas";}else if(asign.length===1){total++;texto=turno?.hora_entrada?.startsWith("07:00")?"M":turno?.hora_entrada?.startsWith("19:00")?"N":"O";clase=texto==="M"?"dia":texto==="N"?"noche":"otro";detalle=turno?turno.nombre+" "+turno.hora_entrada+"–"+turno.hora_salida+(turno.activo?"":" (inactivo)"):"Turno no encontrado";}
+ b.textContent=texto;b.className=clase;b.title=persona.nombres+" · "+fecha+" · "+detalle;b.setAttribute("aria-label",b.title);if(fecha===$("fecha").defaultValue||fecha===new Intl.DateTimeFormat("en-CA",{timeZone:"America/Lima",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()))b.classList.add("hoy");
+ b.onclick=()=>ejecutar(async()=>{if(asign.length){mensaje(b.title+". La edición de asignaciones existentes aún no está habilitada.");return;}vista("vistaTurnos");await mostrarTurnos();if($("admin").hidden)return;$("personaTurno").value=persona.id;$("inicioTurno").value=fecha;$("finTurno").value=fecha;$("formTurno").scrollIntoView({block:"start"});mensaje("Selecciona el turno y confirma la asignación para "+fecha);});tr.insertCell().append(b);
+ }}$("estadoCal").textContent=personas.length+" trabajadores activos · "+total+" jornadas programadas";
+}
+$("navCal").onclick=()=>{vista("vistaCal");ejecutar(mostrarCalendario);};$("mesCal").onchange=()=>ejecutar(mostrarCalendario);$("recargarCal").onclick=()=>ejecutar(mostrarCalendario);
 // RECUPERACION DE CONTRASENA
 
 db.auth.onAuthStateChange((evento, sesion) => {
