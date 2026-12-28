@@ -371,7 +371,96 @@ enlace.download = "ASISTENCIA_APT_"+$("fecha").value+".csv";
 enlace.click();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+// RECUPERACION DE CONTRASENA
 
+db.auth.onAuthStateChange((evento, sesion) => {
+
+  if (evento !== "PASSWORD_RECOVERY" || !sesion) return;
+
+  $("login").hidden = true;
+  $("admin").hidden = true;
+
+  mensaje("");
+
+  const panel = document.createElement("section");
+  panel.className = "panel login";
+
+  panel.innerHTML = `
+    <h2>Restablecer contraseña</h2>
+
+    <form id="formRecuperar">
+
+      <label>Nueva contraseña</label>
+      <input id="nuevaClave"
+        type="password"
+        autocomplete="new-password"
+        minlength="12" required>
+
+      <label>Confirmar contraseña</label>
+      <input id="confirmarClave"
+        type="password"
+        autocomplete="new-password"
+        minlength="12" required>
+
+      <button type="submit">
+        GUARDAR CONTRASEÑA
+      </button>
+
+    </form>
+  `;
+
+  $("login").after(panel);
+
+  $("formRecuperar").onsubmit = async e => {
+
+    e.preventDefault();
+
+    const nueva = $("nuevaClave").value;
+    const confirmar = $("confirmarClave").value;
+
+    if (nueva !== confirmar) {
+      mensaje("Las contraseñas no coinciden.");
+      return;
+    }
+
+    const boton = panel.querySelector("button");
+    boton.disabled = true;
+
+    mensaje("Actualizando contraseña...");
+
+    try {
+
+      const {error} = await db.auth.updateUser({
+        password: nueva
+      });
+
+      if (error) throw error;
+
+      await db.auth.signOut();
+
+      history.replaceState(
+        null, "", location.pathname
+      );
+
+      panel.remove();
+
+      $("login").hidden = false;
+
+      mensaje(
+        "Contraseña actualizada correctamente. " +
+        "Inicia sesión con tu nueva contraseña."
+      );
+
+    } catch (error) {
+
+      mensaje(error.message);
+      boton.disabled = false;
+
+    }
+
+  };
+
+});
 </script>
 </body>
 </html>
