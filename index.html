@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -202,6 +201,36 @@ let stream = null;
 let fotografia = null;
 let previewUrl = null;
 let ocupado = false;
+const STORAGE_KEY = "asistencia_apt_dispositivo_v1";
+
+function guardarDispositivo() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({endpoint, deviceToken}));
+    return true;
+  } catch { return false; }
+}
+
+async function restaurarDispositivo() {
+  $("conectar").disabled = true;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/registrar-asistencia$/.test(saved.endpoint) ||
+        !/^[a-f0-9]{64}$/i.test(saved.deviceToken)) {
+      localStorage.removeItem(STORAGE_KEY);
+      return;
+    }
+    endpoint = saved.endpoint;
+    deviceToken = saved.deviceToken;
+    $("url").value = new URL(endpoint).origin;
+    await cargarTrabajadores();
+  } catch (e) {
+    endpoint = "";
+    deviceToken = "";
+    mensaje("No se pudo reconectar. Recarga la página o configura el dispositivo nuevamente.");
+  } finally { $("conectar").disabled = false; }
+}
 
 function reloj() {
   const ahora = new Date();
@@ -300,6 +329,7 @@ $("conectar").onclick = async () => {
     }
 
     await cargarTrabajadores();
+    if (!guardarDispositivo()) mensaje("Conectado, pero el navegador no permite guardar la configuración.");
 
     $("token").value = "";
 
@@ -477,6 +507,8 @@ $("trabajador").onchange = () => {
 };
 
 $("desconectar").onclick = () => {
+  try { localStorage.removeItem(STORAGE_KEY); }
+  catch { mensaje("No se pudo borrar la configuración. Borra los datos del sitio desde el navegador."); return; }
   detenerCamara();
   limpiarFoto();
 
@@ -493,8 +525,8 @@ $("desconectar").onclick = () => {
 };
 
 window.addEventListener("pagehide", detenerCamara);
+restaurarDispositivo();
 </script>
 
 </body>
 </html>
-
