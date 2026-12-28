@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -35,7 +34,7 @@ tr:nth-child(even){background:#f5f7fa}
 footer{text-align:center;color:#64748b;padding:20px}
 dialog{border:0;border-radius:15px;max-width:95vw}
 dialog img{max-width:100%;max-height:70vh}
-</style>
+select{font:inherit;padding:12px;border:1px solid #ccd5df;border-radius:8px;width:100%} .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px} nav{display:flex;gap:8px;flex-wrap:wrap} button:disabled{opacity:.5} .panel h2{margin-top:0} </style>
 </head>
 <body>
 
@@ -61,19 +60,20 @@ dialog img{max-width:100%;max-height:70vh}
 
 <section id="admin" hidden>
 
-<div class="panel">
+<nav class="panel"><button id="cerrar" class="rojo">Cerrar sesión</button><button id="navAsis">Asistencias</button><button id="navPersonal">Trabajadores</button><button id="navTurnos">Turnos</button></nav>
+<section id="vistaAsis"><div class="panel">
 <h2>Control de asistencias</h2>
-<button id="cerrar" class="rojo">Cerrar sesión</button>
-<label>Fecha de jornada</label>
-<input type="date" id="fecha">
+
+<label>Desde</label>
+<input type="date" id="fecha"><label>Hasta</label><input type="date" id="hasta">
 <button id="consultar">Consultar asistencias</button>
 <button id="exportar" class="verde">Descargar reporte CSV</button>
 </div>
 
 <div class="resumen">
-<div class="indicador">Trabajadores activos
+<div class="indicador">Trabajadores activos actuales
 <div class="numero" id="total">0</div></div>
-<div class="indicador">Entradas registradas
+<div class="indicador">Entradas en el período
 <div class="numero" id="presentes">0</div></div>
 <div class="indicador">Tardanzas
 <div class="numero" id="tardanzas">0</div></div>
@@ -87,12 +87,12 @@ dialog img{max-width:100%;max-height:70vh}
 <table>
 <thead>
 <tr>
-<th>Código</th>
+<th>Fecha</th><th>Código</th>
 <th>Trabajador</th>
 <th>Turno</th>
 <th>Entrada</th>
 <th>Salida</th>
-<th>Tardanza</th>
+<th>Tardanza</th><th>Horas trabajadas</th>
 <th>Foto entrada</th>
 <th>Foto salida</th>
 </tr>
@@ -103,7 +103,10 @@ dialog img{max-width:100%;max-height:70vh}
 </div>
 
 </section>
-
+<section id="vistaPersonal" class="panel" hidden><h2>Gestión de trabajadores</h2><form id="formPersonal"><div class="campos"><div><label>Código</label><input id="codigoNuevo" required maxlength="30"></div><div><label>Nombres</label><input id="nombreNuevo" required maxlength="150"></div></div><button>Guardar trabajador</button><button type="button" id="cancelarEdicion">Cancelar edición</button></form><div class="tabla"><table><thead><tr><th>Código</th><th>Nombres</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="listaPersonal"></tbody></table></div></section>
+<section id="vistaTurnos" class="panel" hidden><h2>Asignación de turnos</h2><form id="formTurno"><div class="campos"><div><label>Trabajador</label><select id="personaTurno" required></select></div><div><label>Turno</label><select id="tipoTurno" required></select></div><div><label>Desde</label><input type="date" id="inicioTurno" required></div><div><label>Hasta (opcional)</label><input type="date" id="finTurno"></div></div><button>Asignar turno</button></form><div class="tabla"><table><thead><tr><th>Trabajador</th><th>Turno</th><th>Inicio</th><th>Fin</th></tr></thead><tbody id="listaTurnos"></tbody></table></div></section>
+</section>
+<dialog id="pinDialog"><form id="formPin"><h2>Cambiar PIN</h2><label>Nuevo PIN de cuatro dígitos</label><input id="nuevoPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"><button>Guardar PIN</button><button type="button" id="cancelarPin">Cancelar</button></form></dialog>
 <dialog id="visor">
 <button id="cerrarFoto">Cerrar fotografía</button>
 <br>
@@ -157,6 +160,8 @@ timeZone:"America/Lima",
 year:"numeric",month:"2-digit",day:"2-digit"
 }).format(new Date());
 
+$("hasta").value = $("fecha").value;
+$("inicioTurno").value = $("fecha").value;
 $("formLogin").onsubmit = async e => {
 e.preventDefault();
 mensaje("Verificando acceso...");
@@ -180,6 +185,7 @@ throw new Error("Acceso administrativo no autorizado");
 
 $("login").hidden = true;
 $("admin").hidden = false;
+vista("vistaAsis");
 await cargar();
 
 }catch(error){
@@ -194,6 +200,7 @@ $("registros").replaceChildren();
 mensaje("Consultando asistencias...");
 
 try{
+if(!$("fecha").value || !$("hasta").value || $("hasta").value < $("fecha").value) throw new Error("Rango de fechas inválido");
 const resultados = await Promise.all([
 db.from("trabajadores")
 .select("id,codigo,nombres,activo"),
@@ -203,7 +210,7 @@ db.from("turnos")
 
 db.from("asistencias")
 .select("trabajador_id,turno_id,fecha_turno,hora_entrada,hora_salida,minutos_tardanza,es_tardanza,foto_entrada,foto_salida")
-.eq("fecha_turno",$("fecha").value)
+.gte("fecha_turno",$("fecha").value).lte("fecha_turno",$("hasta").value)
 .order("hora_entrada")
 ]);
 
@@ -222,12 +229,12 @@ resultados[1].data.map(t=>[t.id,t.nombre])
 );
 
 datos = resultados[2].data.filter(a=>
-trabajadores.get(a.trabajador_id)?.codigo !== "TEST001"
+esReal(trabajadores.get(a.trabajador_id))
 );
 
 $("total").textContent =
 resultados[0].data.filter(t=>
-t.activo && t.codigo !== "TEST001").length;
+t.activo && esReal(t)).length;
 
 $("presentes").textContent =
 datos.filter(a=>a.hora_entrada).length;
@@ -244,6 +251,7 @@ const t = trabajadores.get(a.trabajador_id);
 const fila = document.createElement("tr");
 
 const valores = [
+a.fecha_turno,
 t?.codigo || "",
 t?.nombres || "",
 turnos.get(a.turno_id) || "",
@@ -251,7 +259,7 @@ hora(a.hora_entrada),
 hora(a.hora_salida),
 a.es_tardanza
 ? `${a.minutos_tardanza} min`
-: "No"
+: "No", horas(a)
 ];
 
 for(const valor of valores){
@@ -310,11 +318,13 @@ $("imagen").removeAttribute("src");
 };
 
 $("consultar").onclick = cargar;
-$("fecha").onchange = cargar;
+$("fecha").onchange = ()=>{if($("hasta").value<$("fecha").value) $("hasta").value=$("fecha").value; cargar();};
+$("hasta").onchange = cargar;
 
 $("cerrar").onclick = async ()=>{
 ++version;
 $("admin").hidden = true;
+$("pinDialog").close(); $("nuevoPin").value=""; $("listaPersonal").replaceChildren(); $("listaTurnos").replaceChildren(); $("personaTurno").replaceChildren(); cancelarEdicion();
 $("visor").close();
 $("imagen").removeAttribute("src");
 datos = [];
@@ -331,7 +341,7 @@ $("exportar").onclick = ()=>{
 
 const filas = [[
 "Codigo","Trabajador","Fecha","Turno",
-"Entrada","Salida","Minutos de retraso","Tardanza"
+"Entrada","Salida","Minutos de retraso","Tardanza","Horas trabajadas"
 ]];
 
 for(const a of datos){
@@ -345,7 +355,7 @@ turnos.get(a.turno_id) || "",
 hora(a.hora_entrada),
 hora(a.hora_salida),
 a.minutos_tardanza ?? "",
-a.es_tardanza ? "SI" : "NO"
+a.es_tardanza ? "SI" : "NO", horas(a)
 ]);
 }
 
@@ -367,10 +377,30 @@ const enlace = document.createElement("a");
 const url = URL.createObjectURL(archivo);
 
 enlace.href = url;
-enlace.download = "ASISTENCIA_APT_"+$("fecha").value+".csv";
+enlace.download = "ASISTENCIA_APT_"+$("fecha").value+"_"+$("hasta").value+".csv";
 enlace.click();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+
+function esReal(t){return !!t && !["TEST001","TEST002"].includes(t.codigo);}
+function horas(a){return a.hora_entrada && a.hora_salida ? ((new Date(a.hora_salida)-new Date(a.hora_entrada))/3600000).toFixed(2):"";}
+let editId=null,pinId=null;
+function cancelarEdicion(){editId=null; $("formPersonal").reset();}
+$("cancelarEdicion").onclick=cancelarEdicion;
+function fila(body,values){const tr=body.insertRow(); for(const v of values) tr.insertCell().textContent=v; return tr;}
+function accion(td,label,fn){const b=document.createElement("button");b.textContent=label;b.onclick=fn;td.append(b);}
+async function ejecutar(fn){try{await fn();}catch(e){mensaje(e.message||String(e));}}
+async function personal(){const r=await db.from("trabajadores").select("id,codigo,nombres,activo").order("codigo");if(r.error)throw r.error;return r.data.filter(esReal);}
+async function mostrarPersonal(){const lista=await personal();if($("admin").hidden)return;const body=$("listaPersonal");body.replaceChildren();for(const t of lista){const tr=fila(body,[t.codigo,t.nombres,t.activo?"Activo":"Inactivo"]);const td=tr.insertCell();accion(td,"Editar",()=>{editId=t.id;$("codigoNuevo").value=t.codigo;$("nombreNuevo").value=t.nombres;});accion(td,"Cambiar PIN",()=>{pinId=t.id;$("nuevoPin").value="";$("pinDialog").showModal();});accion(td,t.activo?"Desactivar":"Activar",()=>ejecutar(async()=>{if(!confirm("¿Cambiar estado de "+t.nombres+"?"))return;const r=await db.from("trabajadores").update({activo:!t.activo}).eq("id",t.id).select("id").single();if(r.error)throw r.error;await mostrarPersonal();}));}}
+$("formPersonal").onsubmit=e=>{e.preventDefault();ejecutar(async()=>{const codigo=$("codigoNuevo").value.trim().toUpperCase(),nombres=$("nombreNuevo").value.trim();if(!codigo||!nombres||["TEST001","TEST002"].includes(codigo))throw new Error("Código o nombre inválido");const r=editId?await db.from("trabajadores").update({codigo,nombres}).eq("id",editId).select("id").single():await db.from("trabajadores").insert({codigo,nombres,activo:false}).select("id").single();if(r.error)throw r.error;cancelarEdicion();await mostrarPersonal();mensaje("Trabajador guardado. Si es nuevo, establece su PIN y actívalo.");});};
+$("cancelarPin").onclick=()=>{$("nuevoPin").value="";$("pinDialog").close();};
+$("formPin").onsubmit=e=>{e.preventDefault();ejecutar(async()=>{const pin=$("nuevoPin").value;$("nuevoPin").value="";const r=await db.rpc("admin_cambiar_pin",{p_trabajador_id:pinId,p_pin:pin});if(r.error||r.data!==true)throw r.error||new Error("No se cambió el PIN");$("pinDialog").close();mensaje("PIN actualizado.");});};
+function opcion(sel,id,n){const o=document.createElement("option");o.value=id;o.textContent=n;sel.append(o);}
+async function mostrarTurnos(){const [p,t,a]=await Promise.all([personal(),db.from("turnos").select("id,nombre,activo"),db.from("asignaciones_turnos").select("id,trabajador_id,turno_id,fecha_inicio,fecha_fin").order("fecha_inicio",{ascending:false})]);if(t.error||a.error)throw t.error||a.error;if($("admin").hidden)return;$("personaTurno").replaceChildren();$("tipoTurno").replaceChildren();for(const x of p.filter(x=>x.activo))opcion($("personaTurno"),x.id,x.nombres);for(const x of t.data.filter(x=>x.activo))opcion($("tipoTurno"),x.id,x.nombre);const m=new Map(p.map(x=>[x.id,x.nombres])),n=new Map(t.data.map(x=>[x.id,x.nombre]));$("listaTurnos").replaceChildren();for(const x of a.data.filter(x=>m.has(x.trabajador_id)))fila($("listaTurnos"),[m.get(x.trabajador_id),n.get(x.turno_id)||"",x.fecha_inicio,x.fecha_fin||"Sin fin"]);}
+$("formTurno").onsubmit=e=>{e.preventDefault();ejecutar(async()=>{const trabajador_id=$("personaTurno").value,turno_id=$("tipoTurno").value,fecha_inicio=$("inicioTurno").value,fecha_fin=$("finTurno").value||null;if(!trabajador_id||!turno_id||!fecha_inicio||(fecha_fin&&fecha_fin<fecha_inicio))throw new Error("Fechas o turno inválidos");const r=await db.from("asignaciones_turnos").select("fecha_inicio,fecha_fin").eq("trabajador_id",trabajador_id);if(r.error)throw r.error;if(r.data.some(x=>(!fecha_fin||x.fecha_inicio<=fecha_fin)&&(!x.fecha_fin||x.fecha_fin>=fecha_inicio)))throw new Error("Existe un turno superpuesto. No se modificó la programación.");const w=await db.from("asignaciones_turnos").insert({trabajador_id,turno_id,fecha_inicio,fecha_fin});if(w.error)throw w.error;await mostrarTurnos();mensaje("Turno asignado.");});};
+function vista(id){for(const x of ["vistaAsis","vistaPersonal","vistaTurnos"])$(x).hidden=x!==id;}
+$("navAsis").onclick=()=>{vista("vistaAsis");cargar();};$("navPersonal").onclick=()=>{vista("vistaPersonal");ejecutar(mostrarPersonal);};$("navTurnos").onclick=()=>{vista("vistaTurnos");ejecutar(mostrarTurnos);};
+
 // RECUPERACION DE CONTRASENA
 
 db.auth.onAuthStateChange((evento, sesion) => {
