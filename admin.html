@@ -1,0 +1,377 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASISTENCIA APT - Administración</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f7;color:#123452;font-family:Arial,sans-serif}
+header{background:#123452;color:white;padding:25px;text-align:center}
+header h1{margin:0}
+main{max-width:1200px;margin:25px auto;padding:15px}
+.panel{background:white;padding:24px;border-radius:15px;box-shadow:0 5px 20px #12345212;margin-bottom:20px}
+.login{max-width:440px;margin:30px auto}
+label{display:block;font-weight:bold;margin-top:15px}
+input,button{font:inherit;padding:13px;border-radius:8px;margin:8px 0}
+input{border:1px solid #ccd5df;width:100%}
+button{border:0;background:#123452;color:white;font-weight:bold;cursor:pointer}
+.login button{width:100%}
+.verde{background:#16803d}
+.rojo{background:#b91c1c}
+.resumen{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:15px}
+.indicador{background:white;border-radius:12px;padding:20px;border-left:5px solid #123452}
+.numero{font-size:36px;font-weight:bold;margin-top:10px}
+.tabla{overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{background:#123452;color:white}
+td,th{padding:12px;border-bottom:1px solid #ddd;text-align:left;white-space:nowrap}
+tr:nth-child(even){background:#f5f7fa}
+.alerta{color:#b91c1c;font-weight:bold}
+#mensaje{white-space:pre-wrap}
+[hidden]{display:none!important}
+footer{text-align:center;color:#64748b;padding:20px}
+dialog{border:0;border-radius:15px;max-width:95vw}
+dialog img{max-width:100%;max-height:70vh}
+</style>
+</head>
+<body>
+
+<header>
+<h1>ASISTENCIA APT</h1>
+<p>PANEL ADMINISTRATIVO</p>
+</header>
+
+<main>
+
+<section id="login" class="panel login">
+<h2>Acceso administrativo</h2>
+<form id="formLogin">
+<label>Correo electrónico</label>
+<input id="correo" type="email" autocomplete="username" required>
+<label>Contraseña</label>
+<input id="clave" type="password" autocomplete="current-password" required>
+<button type="submit">INICIAR SESIÓN</button>
+</form>
+</section>
+
+<p id="mensaje" role="status"></p>
+
+<section id="admin" hidden>
+
+<div class="panel">
+<h2>Control de asistencias</h2>
+<button id="cerrar" class="rojo">Cerrar sesión</button>
+<label>Fecha de jornada</label>
+<input type="date" id="fecha">
+<button id="consultar">Consultar asistencias</button>
+<button id="exportar" class="verde">Descargar reporte CSV</button>
+</div>
+
+<div class="resumen">
+<div class="indicador">Trabajadores activos
+<div class="numero" id="total">0</div></div>
+<div class="indicador">Entradas registradas
+<div class="numero" id="presentes">0</div></div>
+<div class="indicador">Tardanzas
+<div class="numero" id="tardanzas">0</div></div>
+<div class="indicador">Jornadas cerradas
+<div class="numero" id="cerradas">0</div></div>
+</div>
+
+<div class="panel" style="margin-top:20px">
+<h2>Registro de asistencia</h2>
+<div class="tabla">
+<table>
+<thead>
+<tr>
+<th>Código</th>
+<th>Trabajador</th>
+<th>Turno</th>
+<th>Entrada</th>
+<th>Salida</th>
+<th>Tardanza</th>
+<th>Foto entrada</th>
+<th>Foto salida</th>
+</tr>
+</thead>
+<tbody id="registros"></tbody>
+</table>
+</div>
+</div>
+
+</section>
+
+<dialog id="visor">
+<button id="cerrarFoto">Cerrar fotografía</button>
+<br>
+<img id="imagen" alt="Evidencia de asistencia">
+</dialog>
+
+</main>
+
+<footer>ASISTENCIA APT · Control de almacén</footer>
+
+<script>
+
+const URL_SUPABASE =
+"https://jfygdbusdoxvmijacpuo.supabase.co";
+
+const CLAVE_PUBLICA =
+"PEGAR_AQUI_CLAVE_PUBLISHABLE";
+
+const db = supabase.createClient(
+URL_SUPABASE,
+CLAVE_PUBLICA,
+{auth:{persistSession:false}}
+);
+
+const $ = id => document.getElementById(id);
+
+let datos = [];
+let trabajadores = new Map();
+let turnos = new Map();
+let version = 0;
+
+function mensaje(texto){
+$("mensaje").textContent = texto;
+}
+
+function hora(valor){
+if(!valor) return "—";
+return new Date(valor).toLocaleString("es-PE",{
+timeZone:"America/Lima",
+day:"2-digit",
+month:"2-digit",
+hour:"2-digit",
+minute:"2-digit",
+second:"2-digit",
+hour12:false
+});
+}
+
+$("fecha").value = new Intl.DateTimeFormat("en-CA",{
+timeZone:"America/Lima",
+year:"numeric",month:"2-digit",day:"2-digit"
+}).format(new Date());
+
+$("formLogin").onsubmit = async e => {
+e.preventDefault();
+mensaje("Verificando acceso...");
+
+try{
+const {error} = await db.auth.signInWithPassword({
+email:$("correo").value.trim(),
+password:$("clave").value
+});
+
+$("clave").value = "";
+
+if(error) throw error;
+
+const permiso = await db.rpc("es_administrador");
+
+if(permiso.error || permiso.data !== true){
+await db.auth.signOut();
+throw new Error("Acceso administrativo no autorizado");
+}
+
+$("login").hidden = true;
+$("admin").hidden = false;
+await cargar();
+
+}catch(error){
+mensaje(error.message);
+}
+};
+
+async function cargar(){
+const actual = ++version;
+datos = [];
+$("registros").replaceChildren();
+mensaje("Consultando asistencias...");
+
+try{
+const resultados = await Promise.all([
+db.from("trabajadores")
+.select("id,codigo,nombres,activo"),
+
+db.from("turnos")
+.select("id,nombre"),
+
+db.from("asistencias")
+.select("trabajador_id,turno_id,fecha_turno,hora_entrada,hora_salida,minutos_tardanza,es_tardanza,foto_entrada,foto_salida")
+.eq("fecha_turno",$("fecha").value)
+.order("hora_entrada")
+]);
+
+if(actual !== version) return;
+
+for(const r of resultados){
+if(r.error) throw r.error;
+}
+
+trabajadores = new Map(
+resultados[0].data.map(t=>[t.id,t])
+);
+
+turnos = new Map(
+resultados[1].data.map(t=>[t.id,t.nombre])
+);
+
+datos = resultados[2].data.filter(a=>
+trabajadores.get(a.trabajador_id)?.codigo !== "TEST001"
+);
+
+$("total").textContent =
+resultados[0].data.filter(t=>
+t.activo && t.codigo !== "TEST001").length;
+
+$("presentes").textContent =
+datos.filter(a=>a.hora_entrada).length;
+
+$("tardanzas").textContent =
+datos.filter(a=>a.es_tardanza).length;
+
+$("cerradas").textContent =
+datos.filter(a=>a.hora_salida).length;
+
+for(const a of datos){
+
+const t = trabajadores.get(a.trabajador_id);
+const fila = document.createElement("tr");
+
+const valores = [
+t?.codigo || "",
+t?.nombres || "",
+turnos.get(a.turno_id) || "",
+hora(a.hora_entrada),
+hora(a.hora_salida),
+a.es_tardanza
+? `${a.minutos_tardanza} min`
+: "No"
+];
+
+for(const valor of valores){
+const td = document.createElement("td");
+td.textContent = valor;
+fila.appendChild(td);
+}
+
+for(const ruta of [a.foto_entrada,a.foto_salida]){
+const td = document.createElement("td");
+
+if(ruta){
+const boton = document.createElement("button");
+boton.textContent = "Ver foto";
+boton.onclick = ()=>verFoto(ruta);
+td.appendChild(boton);
+}else{
+td.textContent = "—";
+}
+
+fila.appendChild(td);
+}
+
+$("registros").appendChild(fila);
+}
+
+mensaje(datos.length
+? "Consulta completada."
+: "No existen marcaciones para esta fecha.");
+
+}catch(error){
+if(actual === version) mensaje(error.message);
+}
+}
+
+async function verFoto(ruta){
+
+const {data,error} = await db.storage
+.from("fotos-asistencia")
+.createSignedUrl(ruta,60);
+
+if(error){
+mensaje("No se pudo abrir la fotografía: "+error.message);
+return;
+}
+
+if($("admin").hidden) return;
+
+$("imagen").src = data.signedUrl;
+$("visor").showModal();
+}
+
+$("cerrarFoto").onclick = ()=>{
+$("visor").close();
+$("imagen").removeAttribute("src");
+};
+
+$("consultar").onclick = cargar;
+$("fecha").onchange = cargar;
+
+$("cerrar").onclick = async ()=>{
+++version;
+$("admin").hidden = true;
+$("visor").close();
+$("imagen").removeAttribute("src");
+datos = [];
+trabajadores.clear();
+turnos.clear();
+$("registros").replaceChildren();
+
+const {error} = await db.auth.signOut();
+$("login").hidden = false;
+mensaje(error ? error.message : "Sesión cerrada.");
+};
+
+$("exportar").onclick = ()=>{
+
+const filas = [[
+"Codigo","Trabajador","Fecha","Turno",
+"Entrada","Salida","Minutos de retraso","Tardanza"
+]];
+
+for(const a of datos){
+const t = trabajadores.get(a.trabajador_id);
+
+filas.push([
+t?.codigo || "",
+t?.nombres || "",
+a.fecha_turno,
+turnos.get(a.turno_id) || "",
+hora(a.hora_entrada),
+hora(a.hora_salida),
+a.minutos_tardanza ?? "",
+a.es_tardanza ? "SI" : "NO"
+]);
+}
+
+const escapar = valor => {
+let s = String(valor ?? "");
+if(/^[\s]*[=+\-@]/.test(s)) s = "'"+s;
+return '"'+s.replace(/"/g,'""')+'"';
+};
+
+const csv = "\uFEFF"+filas.map(
+f=>f.map(escapar).join(";")
+).join("\r\n");
+
+const archivo = new Blob([csv],{
+type:"text/csv;charset=utf-8"
+});
+
+const enlace = document.createElement("a");
+const url = URL.createObjectURL(archivo);
+
+enlace.href = url;
+enlace.download = "ASISTENCIA_APT_"+$("fecha").value+".csv";
+enlace.click();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+
+</script>
+</body>
+</html>
